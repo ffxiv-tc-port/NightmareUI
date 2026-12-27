@@ -20,6 +20,14 @@ public static class NuiTools
         State = state;
     }
 
+    // 只在繪製（框架）執行緒用；id 為字面值或呼叫堆疊 ID，數量有限。
+    private static readonly Dictionary<string, string> ChildIds = [];
+    private static string ChildId(string id)
+    {
+        if(!ChildIds.TryGetValue(id, out var s)) ChildIds[id] = s = $"NuiTabs{id}";
+        return s;
+    }
+
     public static void ButtonTabs(ButtonInfo[][] buttons2d, int maxButtons = int.MaxValue) => ButtonTabs(GenericHelpers.GetCallStackID(), buttons2d, maxButtons);
     public static void ButtonTabs(string id, ButtonInfo[][] buttons2d, int maxButtons = int.MaxValue, bool child = true)
     {
@@ -27,14 +35,24 @@ public static class NuiTools
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(0, 1));
         for(var q = 0; q < buttons2d.Length; q++)
         {
+            // 每幀路徑：跳過 null 項目但不建立過濾後的陣列；i 是「非 null 項目」的序號。
             var buttons = buttons2d[q];
-            buttons = buttons.Where(x => x != null).ToArray();
-            var curMaxButtons = Math.Clamp(maxButtons, 1, buttons.Length);
-            if(!State.ActiveTab.ContainsKey(id)) State.ActiveTab[id] = buttons[0].InternalName;
-            var width = ImGui.GetContentRegionAvail().X / curMaxButtons;
-            for(var i = 0; i < buttons.Length; i++)
+            var count = 0;
+            ButtonInfo? first = null;
+            foreach(var x in buttons)
             {
-                var b = buttons[i];
+                if(x == null) continue;
+                first ??= x;
+                count++;
+            }
+            var curMaxButtons = Math.Clamp(maxButtons, 1, count);
+            if(!State.ActiveTab.ContainsKey(id)) State.ActiveTab[id] = first!.InternalName;
+            var width = ImGui.GetContentRegionAvail().X / curMaxButtons;
+            var i = -1;
+            foreach(var b in buttons)
+            {
+                if(b == null) continue;
+                i++;
                 var act = State.ActiveTab[id] == b.InternalName;
                 ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 0f);
                 if(act)
@@ -49,9 +67,9 @@ public static class NuiTools
                 }
                 if(ImGui.Button(b.Name, new(w, ImGui.GetFrameHeight())))
                 {
-                    State.ActiveTab[id] = buttons[i].InternalName;
+                    State.ActiveTab[id] = b.InternalName;
                 }
-                if((i + 1) % curMaxButtons != 0 && i + 1 != buttons.Length)
+                if((i + 1) % curMaxButtons != 0 && i + 1 != count)
                 {
                     ImGui.SameLine(0, 0);
                 }
@@ -63,7 +81,7 @@ public static class NuiTools
             }
         }
         ImGui.PopStyleVar();
-        if(!child || ImGui.BeginChild($"NuiTabs{id}"))
+        if(!child || ImGui.BeginChild(ChildId(id)))
         {
             if(State.ActiveTab.TryGetValue(id, out var value))
             {
